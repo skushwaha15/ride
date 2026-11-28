@@ -11,7 +11,7 @@ require('dotenv').config();
 
 // 🌐 Force IPv4
 dns.setDefaultResultOrder('ipv4first');
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"; 
+
 
 // 🎯 Environment detection
 const isProduction = process.env.NODE_ENV === 'production';
@@ -243,7 +243,8 @@ const getOpenRouteServiceRoute = async (pickup, drop) => {
 
   try {
     const data = await postJson(
-      "https://api.openrouteservice.org/v2/directions/driving-car/geojson",
+      
+"https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson",
       {
         coordinates: [
           [pickup.lng, pickup.lat],
@@ -266,7 +267,8 @@ const getOpenRouteServiceRoute = async (pickup, drop) => {
       end: `${drop.lng},${drop.lat}`
     });
     const data = await getJson(
-      `https://api.openrouteservice.org/v2/directions/driving-car?${params.toString()}`,
+     // GET fallback
+`https://api.heigit.org/openrouteservice/v2/directions/driving-car?${params.toString()}`,
       {
         Authorization: ORS_API_KEY
       }
