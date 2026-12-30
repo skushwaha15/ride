@@ -3,7 +3,7 @@ import FreeMap from "./FreeMap";
 import Driver from "./driver";
 import Book from "./book";
 import RideChat from "./RideChat";
-import { FaArrowLeft, FaComment, FaMapMarkerAlt, FaCar, FaClock } from "react-icons/fa";
+import { FaArrowLeft, FaComment, FaMapMarkerAlt, FaCar, FaClock, FaShareAlt, FaExclamationTriangle, FaStar } from "react-icons/fa";
 import { useNavigate, useLocation } from "react-router-dom";
 import io from "socket.io-client";
 import axios from "axios";
@@ -29,6 +29,12 @@ function MapPage() {
   const [routeMessage, setRouteMessage] = useState("");
   const [rideNotice, setRideNotice] = useState("");
   const [rideOtp, setRideOtp] = useState(null);
+  const [shareLink, setShareLink] = useState('');
+  const [safetyBusy, setSafetyBusy] = useState(false);
+  const [safetyNotice, setSafetyNotice] = useState('');
+  const [riderRating, setRiderRating] = useState(0);
+  const [riderReview, setRiderReview] = useState('');
+  const [ratingBusy, setRatingBusy] = useState(false);
   
   // Driver tracking states
   const [driverLocation, setDriverLocation] = useState(null);
@@ -87,6 +93,70 @@ function MapPage() {
 
   const toggleChat = () => {
     setShowChat(!showChat);
+  };
+
+  const createShareLink = async () => {
+    if (!currentRide?._id) return;
+    setSafetyBusy(true);
+    setSafetyNotice('');
+    try {
+      const response = await axios.post(`${API_URL}/api/rides/${currentRide._id}/share`, { userId });
+      const link = `${window.location.origin}/track/${response.data.shareToken}`;
+      setShareLink(link);
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+        await navigator.clipboard.writeText(link);
+        setSafetyNotice('Tracking link copied. It expires in 4 hours or when the ride ends.');
+      } catch (clipboardError) {
+        setSafetyNotice('Tracking link is ready. Copy it from the field below.');
+      }
+    } catch (error) {
+      setSafetyNotice(error.response?.data?.error || 'Could not create the tracking link.');
+    } finally {
+      setSafetyBusy(false);
+    }
+  };
+
+  const triggerSOS = async () => {
+    if (!currentRide?._id) return;
+    if (!navigator.geolocation) {
+      setSafetyNotice('This device cannot provide your current location.');
+      return;
+    }
+    setSafetyBusy(true);
+    setSafetyNotice('Getting your location…');
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      try {
+        const response = await axios.post(`${API_URL}/api/rides/${currentRide._id}/sos`, {
+          userId,
+          location: { lat: coords.latitude, lng: coords.longitude }
+        });
+        setSafetyNotice(`Emergency alert sent to ${response.data.delivered} contact(s).`);
+      } catch (error) {
+        setSafetyNotice(error.response?.data?.error || 'Could not send the emergency alert.');
+      } finally {
+        setSafetyBusy(false);
+      }
+    }, () => {
+      setSafetyNotice('Location permission is needed to send an SOS alert.');
+      setSafetyBusy(false);
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  };
+
+  const submitRiderRating = async () => {
+    if (!riderRating || !currentRide?._id) return;
+    setRatingBusy(true);
+    try {
+      const response = await axios.post(`${API_URL}/api/rides/${currentRide._id}/rating`, {
+        participantType: 'rider', participantId: userId, rating: riderRating, review: riderReview
+      });
+      setCurrentRide(response.data.ride);
+      setRideNotice('Thanks for rating your driver.');
+    } catch (error) {
+      setRideNotice(error.response?.data?.error || 'Could not submit your rating.');
+    } finally {
+      setRatingBusy(false);
+    }
   };
 
   const startPostRideStripePayment = async (ride) => {
@@ -159,7 +229,8 @@ function MapPage() {
   }, [location.state, navigate]);
 
   useEffect(() => {
-    let savedUserId = localStorage.getItem("userId");
+    const signedInUser = JSON.parse(localStorage.getItem('user') || 'null');
+    let savedUserId = signedInUser?._id || localStorage.getItem("userId");
     if (!savedUserId) {
       savedUserId = "user_" + Date.now();
       localStorage.setItem("userId", savedUserId);
@@ -211,6 +282,13 @@ function MapPage() {
       });
     });
 
+    newSocket.on('ride-rating-submitted', (data) => {
+      const activeRideId = localStorage.getItem('currentRideId');
+      if (String(data.rideId) !== String(activeRideId)) return;
+      setCurrentRide(data.ride);
+      if (data.participantType === 'rider') setRideNotice('Your driver rated this ride.');
+    });
+
     newSocket.on("ride-otp", (data) => {
       const activeRideId = localStorage.getItem("currentRideId");
       const isCurrentRide = !data.rideId || String(data.rideId) === String(activeRideId);
@@ -252,6 +330,7 @@ function MapPage() {
       newSocket.off("ride-otp");
       newSocket.off("driver-location");
       newSocket.off("ride-accepted");
+      newSocket.off("ride-rating-submitted");
       newSocket.close();
     };
   }, [pickupCoords]); // Re-run when pickupCoords changes
@@ -384,6 +463,22 @@ function MapPage() {
                 </>
               )}
 
+              {['ACCEPTED', 'ARRIVING', 'STARTED'].includes(currentRide.status) && (
+                <section className="ride-safety-actions" aria-label="Ride safety actions">
+                  <h4>Ride safety</h4>
+                  <div className="ride-safety-buttons">
+                    <button type="button" onClick={createShareLink} disabled={safetyBusy}>
+                      <FaShareAlt /> {safetyBusy ? 'Please wait…' : 'Share live ride'}
+                    </button>
+                    <button type="button" className="ride-sos-button" onClick={triggerSOS} disabled={safetyBusy}>
+                      <FaExclamationTriangle /> SOS
+                    </button>
+                  </div>
+                  {shareLink && <input className="ride-share-link" readOnly value={shareLink} onFocus={(event) => event.target.select()} aria-label="Live tracking link" />}
+                  {safetyNotice && <p role="status">{safetyNotice}</p>}
+                </section>
+              )}
+
               {/* Driver Tracking Section */}
               {(currentRide.status === "ACCEPTED" || currentRide.status === "ARRIVING") && (
                 <div style={styles.driverTrackingSection}>
@@ -441,7 +536,26 @@ function MapPage() {
               )}
               
               {currentRide.status === "COMPLETED" && (
-                <p style={styles.activeRideHint}>Ride completed. Thank you for riding with us!</p>
+                <>
+                  <p style={styles.activeRideHint}>Ride completed. Thank you for riding with us!</p>
+                  {currentRide.riderFeedback?.rating ? (
+                    <p className="ride-rating-submitted">Your rating: {currentRide.riderFeedback.rating} / 5</p>
+                  ) : (
+                    <section className="ride-rating-form">
+                      <h4><FaStar /> Rate your driver</h4>
+                      <div className="ride-rating-stars" role="radiogroup" aria-label="Driver rating">
+                        {[1, 2, 3, 4, 5].map((score) => (
+                          <button key={score} type="button" aria-label={`${score} star${score > 1 ? 's' : ''}`} aria-checked={riderRating === score} role="radio" onClick={() => setRiderRating(score)}>{score <= riderRating ? '★' : '☆'}</button>
+                        ))}
+                      </div>
+                      <textarea value={riderReview} onChange={(event) => setRiderReview(event.target.value)} maxLength={1000} placeholder="Add a review (optional)" />
+                      <button type="button" onClick={submitRiderRating} disabled={!riderRating || ratingBusy}>{ratingBusy ? 'Submitting…' : 'Submit rating'}</button>
+                    </section>
+                  )}
+                  {currentRide.driverFeedback?.rating && (
+                    <p className="ride-rating-submitted">Your rider rating: {currentRide.driverFeedback.rating} / 5</p>
+                  )}
+                </>
               )}
               
               {/* Chat Section */}

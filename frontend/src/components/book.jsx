@@ -76,7 +76,8 @@ function Book({ fare, vehicle, driver, pickupLocation, dropLocation, distance, d
     setLoading(true);
     
     try {
-      let userId = localStorage.getItem('userId');
+      const signedInUser = JSON.parse(localStorage.getItem('user') || 'null');
+      let userId = signedInUser?._id || localStorage.getItem('userId');
       if (!userId) {
         userId = 'user_' + Date.now();
         localStorage.setItem('userId', userId);

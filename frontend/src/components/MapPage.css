@@ -1,0 +1,134 @@
+.map-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  height: 100vh !important;
+  height: 100dvh !important;
+}
+
+.map-page-header {
+  min-height: 64px;
+  gap: 12px;
+}
+
+.map-page-header h2 {
+  margin-right: auto;
+  font-size: clamp(1.1rem, 2vw, 1.45rem);
+}
+
+.map-page-main {
+  min-height: 0;
+}
+
+.map-page-map,
+.map-page-details {
+  min-width: 0;
+}
+
+.map-page-details {
+  overscroll-behavior: contain;
+}
+
+.trip-info-panel {
+  width: min(300px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 14px !important;
+}
+
+.route-method {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ride-safety-actions,
+.ride-rating-form {
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid #e5eaf1;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ride-safety-actions h4,
+.ride-rating-form h4 { margin: 0 0 10px; color: #263449; }
+.ride-safety-buttons { display: flex; gap: 8px; }
+.ride-safety-buttons button,
+.ride-rating-form > button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 9px 12px; border: 0; border-radius: 7px; background: #176b45; color: white; font-weight: 700; cursor: pointer; }
+.ride-safety-buttons .ride-sos-button { background: #bd2525; }
+.ride-safety-buttons button:disabled,
+.ride-rating-form > button:disabled { opacity: .6; cursor: wait; }
+.ride-safety-actions p { margin: 8px 0 0; color: #475569; font-size: .85rem; }
+.ride-share-link { width: 100%; margin-top: 8px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.ride-rating-form h4 { display: flex; align-items: center; gap: 7px; }
+.ride-rating-stars { display: flex; gap: 5px; margin-bottom: 8px; }
+.ride-rating-stars button { border: 0; background: transparent; color: #e7a500; font-size: 1.8rem; cursor: pointer; }
+.ride-rating-form textarea { display: block; width: 100%; min-height: 72px; margin-bottom: 8px; padding: 9px; resize: vertical; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+.ride-rating-submitted { margin: 10px 0; color: #176b45; font-weight: 700; }
+
+@media (max-width: 760px) {
+  .map-page {
+    height: auto !important;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .map-page-header {
+    position: sticky;
+    top: 0;
+    z-index: 1100;
+    min-height: 58px;
+    padding: 10px 14px !important;
+  }
+
+  .map-page-header h2 {
+    font-size: 1.1rem;
+  }
+
+  .map-page-main {
+    display: flex !important;
+    flex-direction: column;
+  }
+
+  .map-page-map {
+    width: 100% !important;
+    height: clamp(300px, 48dvh, 480px) !important;
+    flex: none;
+  }
+
+  .map-page-details {
+    width: 100% !important;
+    min-height: 240px;
+    padding: 16px !important;
+    overflow: visible !important;
+  }
+
+  .trip-info-panel {
+    top: 8px !important;
+    left: 8px !important;
+    width: min(265px, calc(100% - 16px));
+    max-height: calc(100% - 16px);
+    padding: 11px !important;
+    font-size: 0.85rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .map-page-header {
+    gap: 8px;
+    padding-inline: 11px !important;
+  }
+
+  .map-page-header h2 {
+    font-size: 1rem;
+  }
+
+  .map-page-header button {
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+  }
+}

@@ -428,6 +428,15 @@ function Driver({ fare, onBook, pickupLocation, dropLocation, distance, duration
       }));
     });
 
+    newSocket.on('ride-rating-submitted', (data) => {
+      if (data.participantType !== 'driver') return;
+      setAvailableDrivers((previous) => previous.map((driver) => (
+        String(driver._id || driver.id) === String(data.participantId)
+          ? { ...driver, rating: data.rating, ratingCount: data.ratingCount }
+          : driver
+      )));
+    });
+
     return () => {
       newSocket.close();
     };

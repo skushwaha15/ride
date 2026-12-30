@@ -5,6 +5,7 @@ const socketIo = require('socket.io');
 const cors = require('cors');
 const dns = require('dns');
 const https = require('https');
+const crypto = require('crypto');
 
 // 🔧 Environment setup
 require('dotenv').config();
@@ -343,6 +344,36 @@ const sendEmailWithBrevo = ({ to, subject, htmlContent, textContent }) => {
   });
 };
 
+const sendSmsWithBrevo = ({ to, content }) => {
+  const sender = process.env.BREVO_SMS_SENDER;
+  if (!BREVO_API_KEY || !sender) throw new Error('Brevo SMS is not configured');
+  const payload = JSON.stringify({ sender, recipient: to, content, type: 'transactional' });
+  return new Promise((resolve, reject) => {
+    const request = https.request('https://api.brevo.com/v3/transactionalSMS/sms', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'api-key': BREVO_API_KEY,
+        'content-type': 'application/json',
+        'content-length': Buffer.byteLength(payload)
+      }
+    }, (response) => {
+      let body = '';
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          resolve(body ? JSON.parse(body) : {});
+        } else {
+          reject(new Error(`Brevo SMS failed with status ${response.statusCode}`));
+        }
+      });
+    });
+    request.on('error', reject);
+    request.write(payload);
+    request.end();
+  });
+};
+
 // Middleware
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
@@ -408,6 +439,13 @@ connectToMongoDB();
 // ✅ FIXED: User Schema - Phone optional, Email unique
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true },
+  emergencyContacts: {
+    emails: { type: [String], default: [] },
+    phones: { type: [String], default: [] }
+  },
+  rating: { type: Number, default: 5 },
+  ratingCount: { type: Number, default: 0 },
+  totalTrips: { type: Number, default: 0 },
   phone: { type: String, sparse: true }, // optional phone for legacy users
   email: { type: String, unique: true, sparse: true }, // ← Email unique
   password: String,
@@ -468,6 +506,7 @@ const driverSchema = new mongoose.Schema({
   lastUpdated: { type: Date, default: Date.now },
   socketId: String,
   rating: { type: Number, default: 4.9 },
+  ratingCount: { type: Number, default: 0 },
   totalTrips: { type: Number, default: 0 }
 });
 
@@ -498,6 +537,20 @@ const rideSchema = new mongoose.Schema({
     lat: Number,
     lng: Number,
     address: String
+  },
+  routeGeometry: { type: [[Number]], default: [] },
+  shareToken: { type: String, index: true, sparse: true },
+  shareExpiresAt: { type: Date, default: null },
+  sosLastTriggeredAt: { type: Date, default: null },
+  riderFeedback: {
+    rating: { type: Number, min: 1, max: 5 },
+    review: { type: String, maxlength: 1000 },
+    submittedAt: Date
+  },
+  driverFeedback: {
+    rating: { type: Number, min: 1, max: 5 },
+    review: { type: String, maxlength: 1000 },
+    submittedAt: Date
   },
   status: { 
     type: String, 
@@ -745,6 +798,7 @@ app.post('/api/rides/request', async (req, res) => {
       ridePayload.duration = route.durationMin;
       ridePayload.durationSeconds = route.durationSeconds;
       ridePayload.fare = fareEstimate.fare;
+      ridePayload.routeGeometry = route.geometry;
     }
     
     const ride = new Ride({
@@ -873,22 +927,222 @@ app.get('/api/rides/:rideId', async (req, res) => {
   }
 });
 
+app.post('/api/rides/:rideId/share', async (req, res) => {
+  try {
+    const ride = await Ride.findById(req.params.rideId);
+    if (!ride) return res.status(404).json({ error: 'Ride not found' });
+    if (String(ride.userId) !== String(req.body.userId)) {
+      return res.status(403).json({ error: 'Only the rider can create a share link' });
+    }
+    if (!['ACCEPTED', 'ARRIVING', 'STARTED'].includes(ride.status)) {
+      return res.status(409).json({ error: 'Sharing is available while the ride is active' });
+    }
+
+    ride.shareToken = crypto.randomBytes(32).toString('hex');
+    ride.shareExpiresAt = new Date(Date.now() + 4 * 60 * 60 * 1000);
+    await ride.save();
+    res.json({ success: true, shareToken: ride.shareToken, expiresAt: ride.shareExpiresAt });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/track/:shareToken', async (req, res) => {
+  try {
+    const ride = await Ride.findOne({
+      shareToken: req.params.shareToken,
+      shareExpiresAt: { $gt: new Date() },
+      status: { $in: ['ACCEPTED', 'ARRIVING', 'STARTED'] }
+    }).select('status pickupLocation dropLocation routeGeometry driverId driverName vehicleType vehicleNumber shareExpiresAt');
+    if (!ride) return res.status(404).json({ error: 'This tracking link has expired or the ride has ended' });
+    const driver = ride.driverId ? await Driver.findById(ride.driverId).select('currentLocation lastUpdated') : null;
+    res.json({
+      success: true,
+      ride: {
+        status: ride.status,
+        pickupLocation: ride.pickupLocation,
+        dropLocation: ride.dropLocation,
+        routeGeometry: ride.routeGeometry,
+        driver: { name: ride.driverName, vehicleType: ride.vehicleType, vehicleNumber: ride.vehicleNumber },
+        driverLocation: driver?.currentLocation || null,
+        locationUpdatedAt: driver?.lastUpdated || null,
+        expiresAt: ride.shareExpiresAt
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/users/:userId/emergency-contacts', async (req, res) => {
+  try {
+    const emails = [...new Set((Array.isArray(req.body.emails) ? req.body.emails : [])
+      .map((value) => String(value).trim().toLowerCase()).filter(isValidEmail))].slice(0, 5);
+    const phones = [...new Set((Array.isArray(req.body.phones) ? req.body.phones : [])
+      .map((value) => String(value).trim()).filter((value) => /^\+?[\d\s().-]{7,20}$/.test(value)))].slice(0, 5);
+    const user = await User.findByIdAndUpdate(req.params.userId, {
+      emergencyContacts: { emails, phones }
+    }, { new: true }).select('emergencyContacts');
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ success: true, emergencyContacts: user.emergencyContacts });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/users/:userId/emergency-contacts', async (req, res) => {
+  try {
+    const user = await User.findById(req.params.userId).select('emergencyContacts');
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    res.json({ success: true, emergencyContacts: user.emergencyContacts || { emails: [], phones: [] } });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/rides/:rideId/sos', async (req, res) => {
+  try {
+    const ride = await Ride.findById(req.params.rideId);
+    if (!ride) return res.status(404).json({ error: 'Ride not found' });
+    if (String(ride.userId) !== String(req.body.userId)) {
+      return res.status(403).json({ error: 'Only the rider can trigger this SOS' });
+    }
+    if (!['ACCEPTED', 'ARRIVING', 'STARTED'].includes(ride.status)) {
+      return res.status(409).json({ error: 'SOS is available while the ride is active' });
+    }
+    const { lat, lng } = req.body.location || {};
+    if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
+      return res.status(400).json({ error: 'Current coordinates are required' });
+    }
+    const user = mongoose.Types.ObjectId.isValid(ride.userId)
+      ? await User.findById(ride.userId).select('name emergencyContacts')
+      : null;
+    const contacts = user?.emergencyContacts || { emails: [], phones: [] };
+    if (!contacts.emails?.length && !(process.env.BREVO_SMS_SENDER && contacts.phones?.length)) {
+      return res.status(409).json({ error: 'Add an emergency email contact or configure Brevo SMS before using SOS' });
+    }
+
+    const sosCooldownStart = new Date(Date.now() - 60 * 1000);
+    const claimedRide = await Ride.findOneAndUpdate({
+      _id: ride._id,
+      status: { $in: ['ACCEPTED', 'ARRIVING', 'STARTED'] },
+      $or: [
+        { sosLastTriggeredAt: { $exists: false } },
+        { sosLastTriggeredAt: null },
+        { sosLastTriggeredAt: { $lt: sosCooldownStart } }
+      ]
+    }, { $set: { sosLastTriggeredAt: new Date() } }, { new: true });
+    if (!claimedRide) return res.status(429).json({ error: 'An SOS alert was already sent recently. Please wait one minute before retrying.' });
+
+    const mapLink = `https://maps.google.com/?q=${Number(lat)},${Number(lng)}`;
+    const message = `SOS: ${user?.name || 'A rider'} needs help during a ride. Driver: ${ride.driverName || 'Not assigned'}; vehicle: ${ride.vehicleNumber || 'Unknown'}; status: ${ride.status}; location: ${mapLink}`;
+    const results = await Promise.allSettled([
+      ...(contacts.emails || []).map((to) => sendEmailWithBrevo({
+        to,
+        subject: 'Emergency alert: rider needs help',
+        textContent: message,
+        htmlContent: `<h2>Emergency alert</h2><p>${message.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p><p><a href="${mapLink}">View live coordinates</a></p>`
+      })),
+      ...(process.env.BREVO_SMS_SENDER ? (contacts.phones || []).map((to) => sendSmsWithBrevo({ to, content: message })) : [])
+    ]);
+    const sent = results.filter((result) => result.status === 'fulfilled').length;
+    if (!sent) return res.status(502).json({ error: 'Could not deliver the emergency alert' });
+    res.json({ success: true, delivered: sent, attempted: results.length });
+  } catch (error) {
+    console.error('SOS delivery failed:', error.message);
+    res.status(500).json({ error: 'Could not deliver the emergency alert' });
+  }
+});
+
+app.post('/api/rides/:rideId/rating', async (req, res) => {
+  try {
+    const { participantType, participantId, rating, review = '' } = req.body;
+    const score = Number(rating);
+    if (!['rider', 'driver'].includes(participantType) || !Number.isInteger(score) || score < 1 || score > 5) {
+      return res.status(400).json({ error: 'Choose a rating from 1 to 5' });
+    }
+    const ride = await Ride.findById(req.params.rideId);
+    if (!ride) return res.status(404).json({ error: 'Ride not found' });
+    if (ride.status !== 'COMPLETED') return res.status(409).json({ error: 'Ratings are available after the ride is completed' });
+    const isRider = participantType === 'rider' && String(ride.userId) === String(participantId);
+    const isDriver = participantType === 'driver' && String(ride.driverId) === String(participantId);
+    if (!isRider && !isDriver) return res.status(403).json({ error: 'This ride does not belong to this participant' });
+
+    const feedbackField = isRider ? 'riderFeedback' : 'driverFeedback';
+    const savedRide = await Ride.findOneAndUpdate({
+      _id: ride._id,
+      status: 'COMPLETED',
+      [`${feedbackField}.rating`]: { $exists: false }
+    }, {
+      $set: { [feedbackField]: { rating: score, review: String(review).trim().slice(0, 1000), submittedAt: new Date() } }
+    }, { new: true });
+    if (!savedRide) return res.status(409).json({ error: 'A rating has already been submitted for this ride' });
+
+    const ratedModel = isRider ? Driver : User;
+    const ratedId = isRider ? ride.driverId : ride.userId;
+    let ratedParticipant = null;
+    if (ratedId && mongoose.Types.ObjectId.isValid(ratedId)) {
+      const oldCount = { $ifNull: ['$ratingCount', 0] };
+      ratedParticipant = await ratedModel.findByIdAndUpdate(ratedId, [
+        { $set: {
+          rating: { $cond: [
+            { $eq: [oldCount, 0] }, score,
+            { $divide: [
+              { $add: [{ $multiply: ['$rating', oldCount] }, score] },
+              { $add: [oldCount, 1] }
+            ] }
+          ] },
+          ratingCount: { $add: [oldCount, 1] }
+        } }
+      ], { new: true }).select('rating ratingCount totalTrips');
+    }
+    io.emit('ride-rating-submitted', {
+      rideId: ride._id,
+      participantType: isRider ? 'driver' : 'rider',
+      participantId: ratedId,
+      rating: ratedParticipant?.rating,
+      ratingCount: ratedParticipant?.ratingCount,
+      ride: savedRide
+    });
+    res.json({ success: true, ride: savedRide, ratedParticipant });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Update ride status endpoint
 app.post('/api/rides/update-status', async (req, res) => {
   try {
     const { rideId, status, location } = req.body;
-    
-    const ride = await Ride.findByIdAndUpdate(rideId, {
+    const allowedStatuses = ['ARRIVING', 'STARTED', 'COMPLETED', 'CANCELLED'];
+    if (!allowedStatuses.includes(status)) return res.status(400).json({ error: 'Invalid ride status' });
+    const now = new Date();
+    const update = {
       status,
-      updatedAt: Date.now(),
-      $push: {
-        timeline: {
-          status,
-          timestamp: Date.now(),
-          location
-        }
+      updatedAt: now,
+      $push: { timeline: { status, timestamp: now, location } }
+    };
+    const filter = status === 'COMPLETED'
+      ? { _id: rideId, status: 'STARTED' }
+      : status === 'CANCELLED'
+        ? { _id: rideId, status: { $in: ['SEARCHING', 'ACCEPTED', 'ARRIVING'] } }
+        : { _id: rideId, status: { $in: status === 'STARTED' ? ['ARRIVING'] : ['ACCEPTED'] } };
+    const ride = await Ride.findOneAndUpdate(filter, update, { new: true });
+    if (!ride) {
+      const existingRide = await Ride.findById(rideId);
+      if (!existingRide) return res.status(404).json({ error: 'Ride not found' });
+      return res.status(409).json({ error: `Ride cannot move to ${status} from ${existingRide.status}` });
+    }
+
+    if (status === 'COMPLETED') {
+      if (ride.driverId) {
+        const driver = await Driver.findByIdAndUpdate(ride.driverId, { $inc: { totalTrips: 1 } }, { new: true });
+        if (driver) io.emit('driver-stats-updated', { driverId: driver._id, totalTrips: driver.totalTrips });
       }
-    }, { new: true });
+      if (mongoose.Types.ObjectId.isValid(ride.userId)) {
+        await User.findByIdAndUpdate(ride.userId, { $inc: { totalTrips: 1 } });
+      }
+    }
     
     io.emit('ride-status-updated', {
       rideId,
@@ -1664,7 +1918,7 @@ app.post('/api/payments/confirm', async (req, res) => {
     });
     
     await Driver.findByIdAndUpdate(ride.driverId, {
-      $inc: { totalTrips: 1, totalEarnings: ride.fare }
+      $inc: { totalEarnings: ride.fare }
     });
     
     io.emit('payment-success', {
@@ -1711,7 +1965,7 @@ app.post('/api/payments/verify', async (req, res) => {
         });
         
         await Driver.findByIdAndUpdate(payment.driverId, {
-          $inc: { totalTrips: 1, totalEarnings: payment.amount }
+          $inc: { totalEarnings: payment.amount }
         });
         
         io.emit('payment-success', {
@@ -1739,12 +1993,15 @@ app.get('/api/payments/driver/:driverId', async (req, res) => {
     }).sort({ completedAt: -1 }).limit(50);
     
     const totalEarnings = payments.reduce((sum, p) => sum + p.amount, 0);
+    const driver = await Driver.findById(req.params.driverId).select('totalTrips rating ratingCount');
     
     res.json({
       success: true,
       payments,
       totalEarnings,
-      totalTrips: payments.length
+      totalTrips: driver?.totalTrips || 0,
+      rating: driver?.rating || 0,
+      ratingCount: driver?.ratingCount || 0
     });
     
   } catch (error) {

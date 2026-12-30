@@ -54,6 +54,10 @@ function App() {
   const [enteredOtp, setEnteredOtp] = useState('');
   const [rideStartTime, setRideStartTime] = useState(null);
   const [rideTimer, setRideTimer] = useState(null);
+  const [completedRide, setCompletedRide] = useState(null);
+  const [driverRating, setDriverRating] = useState(0);
+  const [driverReview, setDriverReview] = useState('');
+  const [ratingSending, setRatingSending] = useState(false);
   
   const processedRideIds = useRef(new Set());
 
@@ -319,6 +323,18 @@ function App() {
       loadEarnings();
     });
 
+    newSocket.on('driver-stats-updated', (data) => {
+      if (String(data.driverId) !== String(driver._id)) return;
+      setEarnings((previous) => ({ ...previous, trips: data.totalTrips }));
+      setDriver((previous) => previous ? { ...previous, totalTrips: data.totalTrips } : previous);
+    });
+
+    newSocket.on('ride-rating-submitted', (data) => {
+      if (data.participantType !== 'driver' || String(data.participantId) !== String(driver._id)) return;
+      setDriver((previous) => previous ? { ...previous, rating: data.rating, ratingCount: data.ratingCount } : previous);
+      setNotice({ message: `Your driver rating is now ${Number(data.rating).toFixed(1)} / 5.`, type: 'success' });
+    });
+
     // Start watching location
     if (navigator.geolocation) {
       const watchId = navigator.geolocation.watchPosition(
@@ -536,9 +552,11 @@ function App() {
         console.log(`✅ Ride status updated to ${newStatus}`);
         saveActiveRide(res.data.ride, newStatus);
       }
+      return Boolean(res.data.success);
     } catch (error) {
       console.error("Error updating ride status:", error);
       notify('Could not update ride status.', 'error');
+      return false;
     }
   };
 
@@ -591,7 +609,9 @@ function App() {
     if (!currentRide) return;
     
     try {
-      await updateRideStatus('COMPLETED');
+      const completed = await updateRideStatus('COMPLETED');
+      if (!completed) return;
+      setCompletedRide({ ...currentRide, status: 'COMPLETED' });
       if (currentRide.paymentTiming === 'POSTPAID' && currentRide.paymentMethod === 'CARD') {
         notify('Ride completed. Waiting for rider to pay by Stripe.', 'info');
         return;
@@ -600,6 +620,25 @@ function App() {
       showPaymentScreen(currentRide);
     } catch (error) {
       console.error("Error completing ride:", error);
+    }
+  };
+
+  const submitDriverRating = async () => {
+    if (!completedRide || !driverRating) return;
+    setRatingSending(true);
+    try {
+      await axios.post(`${API_URL}/api/rides/${completedRide._id}/rating`, {
+        participantType: 'driver',
+        participantId: driver._id,
+        rating: driverRating,
+        review: driverReview
+      });
+      setCompletedRide(null);
+      notify('Thanks for rating the rider.', 'success');
+    } catch (error) {
+      notify(error.response?.data?.error || 'Could not submit your rating.', 'error');
+    } finally {
+      setRatingSending(false);
     }
   };
 
@@ -883,6 +922,9 @@ function App() {
         <div style={styles.infoRow}>
           <span>Type:</span> <strong>{driver.vehicleType}</strong>
         </div>
+        <div style={styles.infoRow}>
+          <span>Rating:</span> <strong>{Number(driver.rating || 0).toFixed(1)} / 5 ({driver.ratingCount || 0})</strong>
+        </div>
       </div>
 
       {/* Stats with Real Earnings */}
@@ -920,6 +962,22 @@ function App() {
           onPaymentComplete={handlePaymentComplete}
           userType="driver"
         />
+      )}
+      {completedRide && (
+        <div style={styles.ratingOverlay} role="dialog" aria-modal="true" aria-label="Rate rider">
+          <section style={styles.ratingCard}>
+            <h3>Rate this rider</h3>
+            <p>Your rating helps keep the community reliable.</p>
+            <div style={styles.ratingStars}>
+              {[1, 2, 3, 4, 5].map((score) => (
+                <button key={score} type="button" aria-label={`${score} stars`} onClick={() => setDriverRating(score)} style={{ border: 0, background: 'transparent', color: '#e7a500', fontSize: 32 }}>{score <= driverRating ? '★' : '☆'}</button>
+              ))}
+            </div>
+            <textarea value={driverReview} onChange={(event) => setDriverReview(event.target.value)} maxLength={1000} placeholder="Add a review (optional)" style={styles.ratingReview} />
+            <button type="button" onClick={submitDriverRating} disabled={!driverRating || ratingSending} style={styles.ratingSubmit}>{ratingSending ? 'Submitting…' : 'Submit rating'}</button>
+            <button type="button" onClick={() => setCompletedRide(null)} style={styles.ratingSkip}>Skip for now</button>
+          </section>
+        </div>
       )}
     </div>
   );
@@ -1205,6 +1263,18 @@ const styles = {
     borderRadius: '15px',
     boxShadow: '0 2px 10px rgba(0,0,0,0.05)'
   },
+  ratingOverlay: {
+    position: 'fixed', inset: 0, zIndex: 3000, display: 'grid', placeItems: 'center',
+    padding: 18, background: 'rgba(15, 23, 42, .55)'
+  },
+  ratingCard: {
+    width: 'min(100%, 390px)', padding: 22, borderRadius: 14, background: '#fff',
+    boxShadow: '0 18px 55px rgba(0,0,0,.2)'
+  },
+  ratingStars: { display: 'flex', gap: 7, margin: '12px 0' },
+  ratingReview: { width: '100%', minHeight: 75, padding: 10, border: '1px solid #cbd5e1', borderRadius: 7, font: 'inherit' },
+  ratingSubmit: { width: '100%', marginTop: 10, padding: 11, border: 0, borderRadius: 7, color: '#fff', background: '#16834b', fontWeight: 700 },
+  ratingSkip: { width: '100%', marginTop: 8, padding: 9, border: 0, background: 'transparent', color: '#475569' },
   status: {
     fontSize: '1.1rem',
     fontWeight: 'bold',

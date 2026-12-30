@@ -34,6 +34,10 @@ function Home() {
   const [estimatedFare, setEstimatedFare] = useState(null);
   const [showEstimate, setShowEstimate] = useState(false);
   const [usingCurrentLocation, setUsingCurrentLocation] = useState(false);
+  const [editingEmergencyContacts, setEditingEmergencyContacts] = useState(false);
+  const [emergencyEmails, setEmergencyEmails] = useState('');
+  const [emergencyPhones, setEmergencyPhones] = useState('');
+  const [contactsNotice, setContactsNotice] = useState('');
 
   // ============== LOAD USER ON STARTUP ==============
   useEffect(() => {
@@ -42,12 +46,39 @@ function Home() {
       try {
         const userData = JSON.parse(savedUser);
         setUser(userData);
+        setEmergencyEmails((userData.emergencyContacts?.emails || []).join(', '));
+        setEmergencyPhones((userData.emergencyContacts?.phones || []).join(', '));
+        if (userData._id) {
+          axios.get(`${API_URL}/api/users/${userData._id}/emergency-contacts`).then((response) => {
+            const contacts = response.data.emergencyContacts || {};
+            setEmergencyEmails((contacts.emails || []).join(', '));
+            setEmergencyPhones((contacts.phones || []).join(', '));
+          }).catch(() => {});
+        }
       } catch (error) {
         console.error("Error loading user:", error);
         localStorage.removeItem('user');
       }
     }
   }, []);
+
+  const saveEmergencyContacts = async () => {
+    if (!user?._id) return;
+    try {
+      const response = await axios.put(`${API_URL}/api/users/${user._id}/emergency-contacts`, {
+        emails: emergencyEmails.split(',').map((value) => value.trim()).filter(Boolean),
+        phones: emergencyPhones.split(',').map((value) => value.trim()).filter(Boolean)
+      });
+      const updatedUser = { ...user, emergencyContacts: response.data.emergencyContacts };
+      setUser(updatedUser);
+      localStorage.setItem('user', JSON.stringify(updatedUser));
+      setEmergencyEmails(updatedUser.emergencyContacts.emails.join(', '));
+      setEmergencyPhones(updatedUser.emergencyContacts.phones.join(', '));
+      setContactsNotice('Emergency contacts saved.');
+    } catch (error) {
+      setContactsNotice(error.response?.data?.error || 'Could not save emergency contacts.');
+    }
+  };
 
   // ============== GET CURRENT LOCATION ==============
   const getCurrentLocation = () => {
@@ -274,9 +305,20 @@ function Home() {
               
               {showProfileMenu && (
                 <div style={styles.profileMenu}>
-                  <div style={styles.menuItem} onClick={() => navigate('/profile')}>
-                    <FaUser size={12} /> My Profile
+                  <div style={styles.menuItem} onClick={() => setEditingEmergencyContacts(!editingEmergencyContacts)}>
+                    <FaUser size={12} /> {editingEmergencyContacts ? 'Hide safety contacts' : 'Safety contacts'}
                   </div>
+                  {editingEmergencyContacts && (
+                    <div style={{ padding: '8px 12px', width: 290 }} onClick={(event) => event.stopPropagation()}>
+                      <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency emails (comma separated)</label>
+                      <input value={emergencyEmails} onChange={(event) => setEmergencyEmails(event.target.value)} placeholder="family@example.com" style={{ width: '100%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
+                      <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency phones (comma separated)</label>
+                      <input value={emergencyPhones} onChange={(event) => setEmergencyPhones(event.target.value)} placeholder="+1 555 123 4567" style={{ width: '100%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
+                      <button type="button" onClick={saveEmergencyContacts} style={{ ...styles.navBtnPrimary, width: '100%' }}>Save contacts</button>
+                      {contactsNotice && <small style={{ display: 'block', marginTop: 6 }}>{contactsNotice}</small>}
+                      <small style={{ display: 'block', marginTop: 4, color: '#6b7280' }}>Email alerts use Brevo. SMS alerts are sent when Brevo SMS is configured on the server.</small>
+                    </div>
+                  )}
                   <div style={styles.menuItem} onClick={handleLogout}>
                     <FaSignOutAlt size={12} /> Logout
                   </div>
