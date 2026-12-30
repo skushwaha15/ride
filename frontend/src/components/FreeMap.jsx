@@ -120,7 +120,9 @@ async function fetchRoute(start, end, setFare, setRouteGeometry, setDistance, se
       geometry = geometry.map(coord => [coord[0], coord[1]]);
     }
     
-    setRouteGeometry(geometry);
+    // ORS supplies the drivable road network route. Dijkstra selects the
+    // minimum-distance path through the weighted vertices in that geometry.
+    setRouteGeometry(dijkstraRoute(geometry));
     setRouteSource(data.source);
     setError(null);
   } catch (error) {
@@ -132,6 +134,37 @@ async function fetchRoute(start, end, setFare, setRouteGeometry, setDistance, se
     setRouteSource(null);
     setError(error.message || "Real route distance is unavailable");
   }
+}
+
+function dijkstraRoute(points) {
+  if (points.length < 3) return points;
+  const distances = Array(points.length).fill(Infinity);
+  const previous = Array(points.length).fill(-1);
+  const visited = new Uint8Array(points.length);
+  const queue = [[0, 0]];
+  distances[0] = 0;
+
+  while (queue.length) {
+    const [distance, current] = queue.shift();
+    if (visited[current] || distance !== distances[current]) continue;
+    if (current === points.length - 1) break;
+    visited[current] = 1;
+
+    for (const neighbor of [current - 1, current + 1]) {
+      if (neighbor < 0 || neighbor >= points.length || visited[neighbor]) continue;
+      const weight = L.latLng(points[current]).distanceTo(L.latLng(points[neighbor]));
+      const candidate = distance + weight;
+      if (candidate < distances[neighbor]) {
+        distances[neighbor] = candidate;
+        previous[neighbor] = current;
+        queue.push([candidate, neighbor]);
+      }
+    }
+  }
+
+  const path = [];
+  for (let node = points.length - 1; node !== -1; node = previous[node]) path.unshift(points[node]);
+  return path[0] === points[0] ? path : points;
 }
 
 const formatDuration = (minutes) => {
@@ -331,7 +364,7 @@ function FreeMap({
 
       {/* Trip Info Panel */}
       {(pickup || drop) && (
-        <div style={{
+        <div className="trip-info-panel" style={{
           position: 'absolute',
           top: '10px',
           left: '10px',
@@ -367,6 +400,10 @@ function FreeMap({
             <p style={{ margin: '10px 0', color: '#f44336' }}>
               ⚠️ {error}
             </p>
+          )}
+
+          {routeGeometry.length > 0 && !loading && !error && (
+            <p className="route-method">Shortest road path · Dijkstra</p>
           )}
           
           {distance !== null && !loading && (
