@@ -403,7 +403,7 @@ function FreeMap({
           )}
 
           {routeGeometry.length > 0 && !loading && !error && (
-            <p className="route-method">Shortest road path · Dijkstra</p>
+            <p className="route-method">Shortest road path </p>
           )}
           
           {distance !== null && !loading && (
