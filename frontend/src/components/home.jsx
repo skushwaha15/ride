@@ -311,9 +311,9 @@ function Home() {
                   {editingEmergencyContacts && (
                     <div style={{ padding: '8px 12px', width: 290 }} onClick={(event) => event.stopPropagation()}>
                       <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency emails (comma separated)</label>
-                      <input value={emergencyEmails} onChange={(event) => setEmergencyEmails(event.target.value)} placeholder="family@example.com" style={{ width: '100%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
+                      <input value={emergencyEmails} onChange={(event) => setEmergencyEmails(event.target.value)} placeholder="family@example.com" style={{ width: '94%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
                       <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency phones (comma separated)</label>
-                      <input value={emergencyPhones} onChange={(event) => setEmergencyPhones(event.target.value)} placeholder="+1 555 123 4567" style={{ width: '100%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
+                      <input value={emergencyPhones} onChange={(event) => setEmergencyPhones(event.target.value)} placeholder="12345 67892" style={{ width: '94%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
                       <button type="button" onClick={saveEmergencyContacts} style={{ ...styles.navBtnPrimary, width: '100%' }}>Save contacts</button>
                       {contactsNotice && <small style={{ display: 'block', marginTop: 6 }}>{contactsNotice}</small>}
                       <small style={{ display: 'block', marginTop: 4, color: '#6b7280' }}>Email alerts use Brevo. SMS alerts are sent when Brevo SMS is configured on the server.</small>
