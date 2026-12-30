@@ -35,6 +35,9 @@ function MapPage() {
   const [riderRating, setRiderRating] = useState(0);
   const [riderReview, setRiderReview] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
+  const [safetyEmailContact, setSafetyEmailContact] = useState('');
+  const [safetyPhoneContact, setSafetyPhoneContact] = useState('');
+  const [contactsSaving, setContactsSaving] = useState(false);
   
   // Driver tracking states
   const [driverLocation, setDriverLocation] = useState(null);
@@ -114,6 +117,55 @@ function MapPage() {
       setSafetyNotice(error.response?.data?.error || 'Could not create the tracking link.');
     } finally {
       setSafetyBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const account = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!account?._id) return;
+    axios.get(`${API_URL}/api/users/${account._id}/emergency-contacts`).then(({ data }) => {
+      setSafetyEmailContact((data.emergencyContacts?.emails || []).join(', '));
+      setSafetyPhoneContact((data.emergencyContacts?.phones || []).join(', '));
+    }).catch(() => {});
+  }, [userId]);
+
+  const saveRideSafetyContacts = async () => {
+    const account = JSON.parse(localStorage.getItem('user') || 'null');
+    if (!account?._id) {
+      setSafetyNotice('Sign in to save emergency contacts.');
+      return;
+    }
+    const emails = safetyEmailContact.split(/[,;\n]+/).map((value) => value.trim()).filter(Boolean);
+    const phones = safetyPhoneContact.split(/[,;\n]+/).map((value) => {
+      const phone = value.trim();
+      const digits = phone.replace(/\D/g, '');
+      return phone.startsWith('+') ? `+${digits}` : digits;
+    }).filter(Boolean);
+    if (!emails.length && !phones.length) {
+      setSafetyNotice('Enter an emergency email or phone number.');
+      return;
+    }
+    if (emails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      setSafetyNotice('Check the emergency email address format.');
+      return;
+    }
+    if (phones.some((phone) => !/^\+?\d{7,15}$/.test(phone))) {
+      setSafetyNotice('Enter each phone number with 7 to 15 digits.');
+      return;
+    }
+    setContactsSaving(true);
+    setSafetyNotice('Saving emergency contacts…');
+    try {
+      const { data } = await axios.put(`${API_URL}/api/users/${account._id}/emergency-contacts`, { emails, phones });
+      setSafetyEmailContact(data.emergencyContacts.emails.join(', '));
+      setSafetyPhoneContact(data.emergencyContacts.phones.join(', '));
+      const updatedAccount = { ...account, emergencyContacts: data.emergencyContacts };
+      localStorage.setItem('user', JSON.stringify(updatedAccount));
+      setSafetyNotice('Emergency contacts saved.');
+    } catch (error) {
+      setSafetyNotice(error.response?.data?.error || 'Could not save emergency contacts.');
+    } finally {
+      setContactsSaving(false);
     }
   };
 
@@ -479,6 +531,15 @@ function MapPage() {
                   </div>
                   {shareLink && <input className="ride-share-link" readOnly value={shareLink} onFocus={(event) => event.target.select()} aria-label="Live tracking link" />}
                   {safetyNotice && <p role="status">{safetyNotice}</p>}
+                  <details className="ride-emergency-contacts">
+                    <summary>Set or update emergency contacts</summary>
+                    <label>Email addresses</label>
+                    <input type="text" autoComplete="email" value={safetyEmailContact} onChange={(event) => setSafetyEmailContact(event.target.value)} placeholder="family@example.com" />
+                    <label>Phone numbers</label>
+                    <input type="tel" inputMode="tel" autoComplete="tel" value={safetyPhoneContact} onChange={(event) => setSafetyPhoneContact(event.target.value)} placeholder="+91 98765 43210" />
+                    <button type="button" onClick={saveRideSafetyContacts} disabled={contactsSaving}>{contactsSaving ? 'Saving…' : 'Save contacts'}</button>
+                    <small>Email alerts use Brevo. Phone alerts need Brevo SMS configured on the server.</small>
+                  </details>
                 </section>
               )}
 
