@@ -70,6 +70,14 @@
 .ride-rating-form textarea { display: block; width: 100%; min-height: 72px; margin-bottom: 8px; padding: 9px; resize: vertical; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
 .ride-rating-submitted { margin: 10px 0; color: #176b45; font-weight: 700; }
 
+.ride-emergency-contacts { margin-top: 12px; padding-top: 10px; border-top: 1px solid #e5eaf1; }
+.ride-emergency-contacts summary { color: #334155; font-size: .87rem; font-weight: 700; cursor: pointer; }
+.ride-emergency-contacts label { display: block; margin: 9px 0 4px; color: #475569; font-size: .8rem; }
+.ride-emergency-contacts input { display: block; width: 100%; min-height: 38px; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; }
+.ride-emergency-contacts button { width: 100%; min-height: 38px; margin-top: 9px; border: 0; border-radius: 6px; background: #334155; color: #fff; font-weight: 700; cursor: pointer; }
+.ride-emergency-contacts button:disabled { opacity: .65; cursor: wait; }
+.ride-emergency-contacts small { display: block; margin-top: 7px; color: #64748b; line-height: 1.4; }
+
 @media (max-width: 760px) {
   .map-page {
     height: auto !important;
