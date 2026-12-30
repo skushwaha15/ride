@@ -7,6 +7,7 @@ import { FaArrowLeft, FaComment, FaMapMarkerAlt, FaCar, FaClock } from "react-ic
 import { useNavigate, useLocation } from "react-router-dom";
 import io from "socket.io-client";
 import axios from "axios";
+import "./MapPage.css";
 
 const API_URL = window.location.hostname === "localhost"
   ? "http://localhost:10000"
@@ -281,9 +282,9 @@ function MapPage() {
   }
 
   return (
-    <div style={styles.container}>
+    <div className="map-page" style={styles.container}>
       {/* HEADER */}
-      <div style={styles.header}>
+      <div className="map-page-header" style={styles.header}>
         <FaArrowLeft
           style={styles.backIcon}
           onClick={() => navigate("/")}
@@ -298,9 +299,9 @@ function MapPage() {
       </div>
 
       {/* MAIN LEFT RIGHT */}
-      <div style={styles.main}>
+      <div className="map-page-main" style={styles.main}>
         {/* LEFT MAP */}
-        <div style={styles.mapSide}>
+        <div className="map-page-map" style={styles.mapSide}>
           <FreeMap
             setFare={setFare}
             pickupLocation={pickupCoords}
@@ -313,7 +314,7 @@ function MapPage() {
         </div>
 
         {/* RIGHT DRIVER LIST */}
-        <div style={styles.driverSide}>
+        <div className="map-page-details" style={styles.driverSide}>
           {routeMessage && (
             <div style={styles.routeMessage}>
               {routeMessage}
