@@ -38,6 +38,7 @@ function Home() {
   const [emergencyEmails, setEmergencyEmails] = useState('');
   const [emergencyPhones, setEmergencyPhones] = useState('');
   const [contactsNotice, setContactsNotice] = useState('');
+  const [contactsSaving, setContactsSaving] = useState(false);
 
   // ============== LOAD USER ON STARTUP ==============
   useEffect(() => {
@@ -63,11 +64,26 @@ function Home() {
   }, []);
 
   const saveEmergencyContacts = async () => {
-    if (!user?._id) return;
+    if (!user?._id) {
+      setContactsNotice('Sign in to save emergency contacts.');
+      return;
+    }
+    const emails = emergencyEmails.split(',').map((value) => value.trim()).filter(Boolean);
+    const phones = emergencyPhones.split(',').map((value) => value.trim()).filter(Boolean);
+    if (emails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+      setContactsNotice('Check the emergency email address format.');
+      return;
+    }
+    if (phones.some((phone) => !/^\+?[\d\s().-]{7,20}$/.test(phone))) {
+      setContactsNotice('Check the emergency phone number format.');
+      return;
+    }
+    setContactsSaving(true);
+    setContactsNotice('Saving contacts…');
     try {
       const response = await axios.put(`${API_URL}/api/users/${user._id}/emergency-contacts`, {
-        emails: emergencyEmails.split(',').map((value) => value.trim()).filter(Boolean),
-        phones: emergencyPhones.split(',').map((value) => value.trim()).filter(Boolean)
+        emails,
+        phones
       });
       const updatedUser = { ...user, emergencyContacts: response.data.emergencyContacts };
       setUser(updatedUser);
@@ -77,6 +93,8 @@ function Home() {
       setContactsNotice('Emergency contacts saved.');
     } catch (error) {
       setContactsNotice(error.response?.data?.error || 'Could not save emergency contacts.');
+    } finally {
+      setContactsSaving(false);
     }
   };
 
@@ -313,9 +331,7 @@ function Home() {
                       <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency emails (comma separated)</label>
                       <input value={emergencyEmails} onChange={(event) => setEmergencyEmails(event.target.value)} placeholder="family@example.com" style={{ width: '94%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
                       <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency phones (comma separated)</label>
-                      <input value={emergencyPhones} onChange={(event) => setEmergencyPhones(event.target.value)} placeholder="12345 67892" style={{ width: '94%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
-                      <button type="button" onClick={saveEmergencyContacts} style={{ ...styles.navBtnPrimary, width: '100%' }}>Save contacts</button>
-                      {contactsNotice && <small style={{ display: 'block', marginTop: 6 }}>{contactsNotice}</small>}
+
                       <small style={{ display: 'block', marginTop: 4, color: '#6b7280' }}>Email alerts use Brevo. SMS alerts are sent when Brevo SMS is configured on the server.</small>
                     </div>
                   )}

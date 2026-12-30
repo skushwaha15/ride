@@ -364,7 +364,9 @@ const sendSmsWithBrevo = ({ to, content }) => {
         if (response.statusCode >= 200 && response.statusCode < 300) {
           resolve(body ? JSON.parse(body) : {});
         } else {
-          reject(new Error(`Brevo SMS failed with status ${response.statusCode}`));
+          let detail = '';
+          try { detail = JSON.parse(body)?.message || ''; } catch (parseError) { detail = ''; }
+          reject(new Error(detail || `Brevo SMS failed with status ${response.statusCode}`));
         }
       });
     });
@@ -976,10 +978,13 @@ app.get('/api/track/:shareToken', async (req, res) => {
 
 app.put('/api/users/:userId/emergency-contacts', async (req, res) => {
   try {
-    const emails = [...new Set((Array.isArray(req.body.emails) ? req.body.emails : [])
-      .map((value) => String(value).trim().toLowerCase()).filter(isValidEmail))].slice(0, 5);
-    const phones = [...new Set((Array.isArray(req.body.phones) ? req.body.phones : [])
-      .map((value) => String(value).trim()).filter((value) => /^\+?[\d\s().-]{7,20}$/.test(value)))].slice(0, 5);
+    const rawEmails = (Array.isArray(req.body.emails) ? req.body.emails : []).map((value) => String(value).trim().toLowerCase()).filter(Boolean);
+    const rawPhones = (Array.isArray(req.body.phones) ? req.body.phones : []).map((value) => String(value).trim()).filter(Boolean);
+    if (rawEmails.some((email) => !isValidEmail(email))) return res.status(400).json({ error: 'Check the emergency email address format' });
+    if (rawPhones.some((phone) => !/^\+?[\d\s().-]{7,20}$/.test(phone))) return res.status(400).json({ error: 'Check the emergency phone number format' });
+    if (rawEmails.length > 5 || rawPhones.length > 5) return res.status(400).json({ error: 'You can save up to 5 emails and 5 phone numbers' });
+    const emails = [...new Set(rawEmails)];
+    const phones = [...new Set(rawPhones)];
     const user = await User.findByIdAndUpdate(req.params.userId, {
       emergencyContacts: { emails, phones }
     }, { new: true }).select('emergencyContacts');
@@ -1002,6 +1007,7 @@ app.get('/api/users/:userId/emergency-contacts', async (req, res) => {
 
 app.post('/api/rides/:rideId/sos', async (req, res) => {
   try {
+    if (!BREVO_API_KEY) return res.status(503).json({ error: 'Emergency email delivery is not configured on the server' });
     const ride = await Ride.findById(req.params.rideId);
     if (!ride) return res.status(404).json({ error: 'Ride not found' });
     if (String(ride.userId) !== String(req.body.userId)) {
@@ -1023,6 +1029,7 @@ app.post('/api/rides/:rideId/sos', async (req, res) => {
     }
 
     const sosCooldownStart = new Date(Date.now() - 60 * 1000);
+    const sosTriggeredAt = new Date();
     const claimedRide = await Ride.findOneAndUpdate({
       _id: ride._id,
       status: { $in: ['ACCEPTED', 'ARRIVING', 'STARTED'] },
@@ -1031,7 +1038,7 @@ app.post('/api/rides/:rideId/sos', async (req, res) => {
         { sosLastTriggeredAt: null },
         { sosLastTriggeredAt: { $lt: sosCooldownStart } }
       ]
-    }, { $set: { sosLastTriggeredAt: new Date() } }, { new: true });
+    }, { $set: { sosLastTriggeredAt: sosTriggeredAt } }, { new: true });
     if (!claimedRide) return res.status(429).json({ error: 'An SOS alert was already sent recently. Please wait one minute before retrying.' });
 
     const mapLink = `https://maps.google.com/?q=${Number(lat)},${Number(lng)}`;
@@ -1046,7 +1053,12 @@ app.post('/api/rides/:rideId/sos', async (req, res) => {
       ...(process.env.BREVO_SMS_SENDER ? (contacts.phones || []).map((to) => sendSmsWithBrevo({ to, content: message })) : [])
     ]);
     const sent = results.filter((result) => result.status === 'fulfilled').length;
-    if (!sent) return res.status(502).json({ error: 'Could not deliver the emergency alert' });
+    if (!sent) {
+      const details = results.map((result) => result.status === 'rejected' ? result.reason?.message : null).filter(Boolean);
+      console.error('SOS delivery failed:', details.join('; '));
+      await Ride.findOneAndUpdate({ _id: ride._id, sosLastTriggeredAt: sosTriggeredAt }, { $unset: { sosLastTriggeredAt: 1 } });
+      return res.status(502).json({ error: 'Brevo could not deliver the emergency alert', details });
+    }
     res.json({ success: true, delivered: sent, attempted: results.length });
   } catch (error) {
     console.error('SOS delivery failed:', error.message);

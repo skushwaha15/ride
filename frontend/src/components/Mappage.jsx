@@ -133,7 +133,10 @@ function MapPage() {
         });
         setSafetyNotice(`Emergency alert sent to ${response.data.delivered} contact(s).`);
       } catch (error) {
-        setSafetyNotice(error.response?.data?.error || 'Could not send the emergency alert.');
+        const details = error.response?.data?.details;
+        setSafetyNotice(details?.length
+          ? `${error.response?.data?.error}: ${details.join('; ')}`
+          : error.response?.data?.error || 'Could not send the emergency alert.');
       } finally {
         setSafetyBusy(false);
       }
