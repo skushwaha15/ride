@@ -979,9 +979,13 @@ app.get('/api/track/:shareToken', async (req, res) => {
 app.put('/api/users/:userId/emergency-contacts', async (req, res) => {
   try {
     const rawEmails = (Array.isArray(req.body.emails) ? req.body.emails : []).map((value) => String(value).trim().toLowerCase()).filter(Boolean);
-    const rawPhones = (Array.isArray(req.body.phones) ? req.body.phones : []).map((value) => String(value).trim()).filter(Boolean);
+    const rawPhones = (Array.isArray(req.body.phones) ? req.body.phones : []).map((value) => {
+      const phone = String(value).trim();
+      const digits = phone.replace(/\D/g, '');
+      return phone.startsWith('+') ? `+${digits}` : digits;
+    }).filter(Boolean);
     if (rawEmails.some((email) => !isValidEmail(email))) return res.status(400).json({ error: 'Check the emergency email address format' });
-    if (rawPhones.some((phone) => !/^\+?[\d\s().-]{7,20}$/.test(phone))) return res.status(400).json({ error: 'Check the emergency phone number format' });
+    if (rawPhones.some((phone) => !/^\+?\d{7,15}$/.test(phone))) return res.status(400).json({ error: 'Enter a phone number with 7 to 15 digits' });
     if (rawEmails.length > 5 || rawPhones.length > 5) return res.status(400).json({ error: 'You can save up to 5 emails and 5 phone numbers' });
     const emails = [...new Set(rawEmails)];
     const phones = [...new Set(rawPhones)];
