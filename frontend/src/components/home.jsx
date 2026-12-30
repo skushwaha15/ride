@@ -68,14 +68,18 @@ function Home() {
       setContactsNotice('Sign in to save emergency contacts.');
       return;
     }
-    const emails = emergencyEmails.split(',').map((value) => value.trim()).filter(Boolean);
-    const phones = emergencyPhones.split(',').map((value) => value.trim()).filter(Boolean);
+    const emails = emergencyEmails.split(/[,;\n]+/).map((value) => value.trim()).filter(Boolean);
+    const phones = emergencyPhones.split(/[,;\n]+/).map((value) => {
+      const phone = value.trim();
+      const digits = phone.replace(/\D/g, '');
+      return phone.startsWith('+') ? `+${digits}` : digits;
+    }).filter(Boolean);
     if (emails.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
       setContactsNotice('Check the emergency email address format.');
       return;
     }
-    if (phones.some((phone) => !/^\+?[\d\s().-]{7,20}$/.test(phone))) {
-      setContactsNotice('Check the emergency phone number format.');
+    if (phones.some((phone) => !/^\+?\d{7,15}$/.test(phone))) {
+      setContactsNotice('Enter each phone number with 7 to 15 digits.');
       return;
     }
     setContactsSaving(true);
@@ -328,11 +332,13 @@ function Home() {
                   </div>
                   {editingEmergencyContacts && (
                     <div style={{ padding: '8px 12px', width: 290 }} onClick={(event) => event.stopPropagation()}>
-                      <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency emails (comma separated)</label>
-                      <input value={emergencyEmails} onChange={(event) => setEmergencyEmails(event.target.value)} placeholder="family@example.com" style={{ width: '94%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6 }} />
-                      <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency phones (comma separated)</label>
-
-                      <small style={{ display: 'block', marginTop: 4, color: '#6b7280' }}>Email alerts use Brevo. SMS alerts are sent when Brevo SMS is configured on the server.</small>
+                      <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency email addresses</label>
+                      <input type="text" autoComplete="email" value={emergencyEmails} onChange={(event) => setEmergencyEmails(event.target.value)} placeholder="family@example.com" style={{ width: '100%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6, boxSizing: 'border-box' }} />
+                      <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Emergency phone numbers</label>
+                      <input type="tel" inputMode="tel" autoComplete="tel" value={emergencyPhones} onChange={(event) => setEmergencyPhones(event.target.value)} placeholder="+91 98765 43210" style={{ width: '100%', padding: 8, marginBottom: 8, border: '1px solid #d1d5db', borderRadius: 6, boxSizing: 'border-box' }} />
+                      <button type="button" onClick={saveEmergencyContacts} disabled={contactsSaving} style={{ ...styles.navBtnPrimary, width: '100%', opacity: contactsSaving ? 0.7 : 1 }}>{contactsSaving ? 'Saving…' : 'Save contacts'}</button>
+                      {contactsNotice && <small role="status" style={{ display: 'block', marginTop: 6 }}>{contactsNotice}</small>}
+                      <small style={{ display: 'block', marginTop: 4, color: '#6b7280' }}>Email alerts use Brevo. SMS alerts need Brevo SMS configured on the server.</small>
                     </div>
                   )}
                   <div style={styles.menuItem} onClick={handleLogout}>
